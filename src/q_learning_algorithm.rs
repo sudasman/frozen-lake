@@ -5,6 +5,10 @@
 //episode will end when: the agent reaches the end or lands on a hole or potentially time limit
 //use ratatui to visualize
 
+//todo: 1. serialzie and deserailze pre trained agents on their respective environments
+//      2. rewrite logic using gpu kernels
+
+use crate::visual;
 use std::collections::HashMap;
 use std::ops::{Index, IndexMut};
 
@@ -30,6 +34,8 @@ trait Environment {
     fn action_space<'a>(&'a self) -> &'a ActionSpace;
 
     fn current_state<'a>(&'a self) -> &'a u8;
+
+    fn map<'a>(&'a self) -> &'a [[u8; GRID]; GRID];
 }
 
 struct FrozenLake {
@@ -137,6 +143,10 @@ impl Environment for FrozenLake {
         //no cloning/copying, even if its 1 byte big
         &self.current_state
     }
+
+    fn map<'a>(&'a self) -> &'a [[u8; GRID]; GRID] {
+        &self.map
+    }
 }
 
 #[derive(Debug)]
@@ -225,10 +235,7 @@ struct TrainingConfig {
 }
 
 pub fn new() {
-    //5. test loop (cpu)
-    //6. rewrite logic using gpu kernels
-
-    let training_config: TrainingConfig = TrainingConfig { episodes: 100 };
+    let training_config: TrainingConfig = TrainingConfig { episodes: 10000 };
 
     let mut environment: FrozenLake = FrozenLake {
         map: loop {
@@ -255,16 +262,12 @@ pub fn new() {
         epsilon: 1.0,
         learning_rate: 0.1,
         //between 0 and 1
-        discount_factor: 0.9,
+        discount_factor: 0.75,
         //exponential (non-linear)
         epsilon_decay: 0.995,
     };
 
     //main training loop
-
-    println!("Q-table before training: {:?}", agent.q_table);
-
-    println!("Map: {:?}", environment.map);
     for i in 0..training_config.episodes {
         let state = &environment.reset();
         let mut steps = 0;
@@ -302,10 +305,27 @@ pub fn new() {
         }
         agent.epsilon = (agent.epsilon * agent.epsilon_decay).max(0.0);
     }
+}
 
-    dbg!(agent.q_table.q_values);
+fn display_training_results<T, const STATES: usize, const ACTIONS: usize>(
+    environment: T,
+    agent: Agent<STATES, ACTIONS>,
+) where
+    T: Environment,
+{
+    println!("Map: ");
+    for row in &environment.map().to_vec() {
+        println!("    {:?},", row);
+    }
 
-    //store each move and manually check 
+    let actions: Vec<&'static str> = vec!["Up", "Down", "Left", "Right"];
+    for (state, row) in agent.q_table.q_values.iter().enumerate() {
+        println!("State {state}:");
+
+        for (i, val) in row.iter().enumerate() {
+            println!("  {}: {}", actions[i], val);
+        }
+    }
 }
 
 //exploration / expoitation
