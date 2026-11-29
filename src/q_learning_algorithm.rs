@@ -12,7 +12,7 @@ use crate::visual;
 use std::collections::HashMap;
 use std::ops::{Index, IndexMut};
 
-const GRID: usize = 4;
+pub const GRID: usize = 4;
 
 trait Environment {
     const ACTIONS: u8;
