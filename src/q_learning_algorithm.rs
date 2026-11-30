@@ -38,6 +38,12 @@ trait Environment {
     fn map<'a>(&'a self) -> &'a [[u8; GRID]; GRID];
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Cache<const STATES: usize, const ACTIONS: usize> {
+    pub map: [[u8; GRID]; GRID],
+    pub q_table: QTable<STATES, ACTIONS>,
+}
+
 struct FrozenLake {
     map: [[u8; GRID]; GRID],
     current_state: u8,
@@ -305,6 +311,35 @@ pub fn new() {
         }
         agent.epsilon = (agent.epsilon * agent.epsilon_decay).max(0.0);
     }
+
+    //stored at src/cache.json
+    cache(&Cache {
+        map: environment.map,
+        q_table: agent.q_table,
+    });
+}
+
+fn cache<T>(temp: &T) -> Result<(), Box<dyn std::error::Error>>
+where
+    T: serde::Serialize,
+{
+    use std::fs::File;
+    use std::io::BufWriter;
+
+    let writer = BufWriter::new(File::create("src/cache.json")?);
+    serde_json::to_writer_pretty(writer, temp)?;
+    Ok(())
+}
+
+pub fn fetch_cache<T>() -> Result<T, Box<dyn std::error::Error>>
+where
+    T: for<'a> serde::Deserialize<'a>,
+{
+    use std::fs::File;
+    use std::io::BufReader;
+
+    let reader = BufReader::new(File::open("src/cache.json")?);
+    Ok(serde_json::from_reader(reader)?)
 }
 
 fn display_training_results<T, const STATES: usize, const ACTIONS: usize>(

@@ -1,4 +1,4 @@
-use crate::q_learning_algorithm;
+use crate::q_learning_algorithm::{Cache, GRID, fetch_cache};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
@@ -12,13 +12,22 @@ use std::time::{Duration, Instant};
 pub fn run() -> std::io::Result<()> {
     let mut terminal = ratatui::init();
 
+    let mut selected_row: usize = 0;
+    let mut selected_col: usize = 0;
+
     loop {
-        terminal.draw(render)?;
+        terminal.draw(|frame| render(frame, &selected_row, &selected_col))?;
 
         if let Event::Key(key) = event::read()? {
-            if key.code == KeyCode::Char('q') {
-                break;
-            }
+            match key.code {
+                KeyCode::Char('q') => break,
+                //saturating sub prevents integer underflow
+                KeyCode::Up => selected_row = selected_row.saturating_sub(1),
+                KeyCode::Down => selected_row = (selected_row + 1).min(GRID - 1),
+                KeyCode::Left => selected_col = selected_col.saturating_sub(1),
+                KeyCode::Right => selected_col = (selected_col + 1).min(GRID - 1),
+                _ => (),
+            };
         }
     }
 
@@ -26,7 +35,7 @@ pub fn run() -> std::io::Result<()> {
     Ok(())
 }
 
-fn render(frame: &mut Frame) {
+fn render(frame: &mut Frame, selected_row: &usize, selected_col: &usize) {
     let top = Rect::new(0, 0, frame.area().width, 1);
 
     //title
@@ -56,6 +65,9 @@ fn render(frame: &mut Frame) {
         layout[0],
     );
 
+    const n: usize = GRID * GRID;
+    let frozen_lake_data: Cache<n, GRID> = fetch_cache().expect("Cache miss");
+
     //inner grid (the actual map)
     render_grid(
         frame,
@@ -64,7 +76,9 @@ fn render(frame: &mut Frame) {
             .style(Style::new().fg(Color::Black).bold())
             .title("Map")
             .inner(layout[0]),
-        q_learning_algorithm::GRID as u8,
+        GRID as u8,
+        &frozen_lake_data.map,
+        (selected_row, selected_col),
     );
 
     //observation
@@ -77,20 +91,78 @@ fn render(frame: &mut Frame) {
     );
 }
 
-fn render_grid(frame: &mut Frame, area: Rect, grid: u8) {
+fn render_grid(
+    frame: &mut Frame,
+    area: Rect,
+    grid: u8,
+    map: &[[u8; GRID]; GRID],
+    selected: (&usize, &usize),
+) {
     let rows = Layout::vertical(vec![Constraint::Fill(1); grid as usize]).split(area);
 
-    for (row, row_area) in rows.iter().enumerate() {
+    for (i, row_area) in rows.iter().enumerate() {
         let cols = Layout::horizontal(vec![Constraint::Fill(1); grid as usize]).split(*row_area);
 
-        for (i, cell) in cols.iter().enumerate() {
-            frame.render_widget(
-                Block::bordered()
-                    .border_style(Style::new().fg(Color::Black))
-                    .style(Style::new().fg(Color::White))
-                    .title("placeholder"),
-                *cell,
-            );
+        for (j, cell) in cols.iter().enumerate() {
+            if i == 0 && j == 0 {
+                let border_style = if (i, j) == (*selected.0, *selected.1) {
+                    Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(Color::Black)
+                };
+                frame.render_widget(
+                    Block::bordered()
+                        .border_style(border_style)
+                        .style(Style::new().fg(Color::White))
+                        .title("Start"),
+                    *cell,
+                );
+                continue;
+            }
+
+            if map[i][j] == 0 {
+                let border_style = if (i, j) == (*selected.0, *selected.1) {
+                    Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(Color::Black)
+                };
+
+                frame.render_widget(
+                    Block::bordered()
+                        .border_style(border_style)
+                        .style(Style::new().fg(Color::White))
+                        .title("Ice"),
+                    *cell,
+                );
+            } else if map[i][j] == 1 {
+                let border_style = if (i, j) == (*selected.0, *selected.1) {
+                    Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(Color::Blue)
+                };
+
+                frame.render_widget(
+                    Block::bordered()
+                        .border_style(border_style)
+                        .style(Style::new().fg(Color::White))
+                        .title("Hole"),
+                    *cell,
+                );
+            } else {
+                let border_style = if (i, j) == (*selected.0, *selected.1) {
+                    Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new().fg(Color::Green)
+                };
+
+                frame.render_widget(
+                    Block::bordered()
+                        .border_style(border_style)
+                        .style(Style::new().fg(Color::White))
+                        .title("Goal"),
+                    *cell,
+                );
+            }
         }
     }
 }
