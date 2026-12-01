@@ -238,14 +238,19 @@ impl<const STATES: usize, const ACTIONS: usize> Agent<STATES, ACTIONS> {
 
 struct TrainingConfig {
     episodes: usize,
+    hole_spawn_rate: usize,
 }
 
 pub fn new() {
-    let training_config: TrainingConfig = TrainingConfig { episodes: 100000 };
+    //the greater the hole spawn rate is, the less likely hole will appear
+    let training_config: TrainingConfig = TrainingConfig {
+        episodes: 100000,
+        hole_spawn_rate: 4,
+    };
 
     let mut environment: FrozenLake = FrozenLake {
         map: loop {
-            let map = generate_map();
+            let map = generate_map(&training_config.hole_spawn_rate);
             //break can return a value
             if check_map(&map) {
                 break map;
@@ -412,13 +417,12 @@ where
     }
 }
 
-fn generate_map() -> [[u8; GRID]; GRID] {
+fn generate_map(hole_probability: &usize) -> [[u8; GRID]; GRID] {
     use rand::prelude::*;
 
     const GRID: usize = 4;
     let mut rng = rand::rng();
     let mut map = [[0; GRID]; GRID];
-    let hole_probability = 5;
     for row in 0..GRID {
         for col in 0..GRID {
             // Keep start and goal clear
@@ -426,7 +430,7 @@ fn generate_map() -> [[u8; GRID]; GRID] {
                 continue;
             }
 
-            if rng.random_range(0..hole_probability) == 0 {
+            if rng.random_range(0..*hole_probability as u8) == 0 {
                 map[row][col] = 1;
             }
         }

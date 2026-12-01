@@ -1,4 +1,4 @@
-use crate::q_learning_algorithm::{Cache, GRID, QTable, fetch_cache};
+use crate::q_learning_algorithm::{Cache, GRID, QTable, fetch_cache, new};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
@@ -94,7 +94,7 @@ pub fn run() -> std::io::Result<()> {
     let mut selected_row: usize = 0;
     let mut selected_col: usize = 0;
 
-    let frozen_lake_data: Cache<STATES, ACTIONS> = fetch_cache().expect("Cache miss");
+    let mut frozen_lake_data: Cache<STATES, ACTIONS> = fetch_cache().expect("Cache miss");
     let mut simulation: Simulation = Simulation::new();
 
     let tick = Duration::from_millis(300);
@@ -130,12 +130,21 @@ pub fn run() -> std::io::Result<()> {
                         }
                         //play simulation
                         KeyCode::Char('r') => simulation = Simulation::new(), //reset simulation
+                        KeyCode::Char('m') => {
+                            new();
+                            frozen_lake_data = fetch_cache().expect("Cache miss");
+                            simulation = Simulation::new();
+                        }
                         _ => (),
                     };
                 }
             }
         }
         if last_tick.elapsed() >= tick {
+            if simulation.steps >= STATES as u32 {
+                simulation.status = Status::Truncated;
+            }
+
             if simulation.status == Status::Idle(false) {
                 simulation
                     .step::<STATES, ACTIONS>(&frozen_lake_data.map, &frozen_lake_data.q_table);
@@ -164,7 +173,7 @@ fn render<const STATES: usize, const ACTIONS: usize>(
     frame.render_widget(
         Line::from_iter([
             Span::from("Frozen Lake").style(Style::new().fg(Color::Blue).bold()),
-            Span::from(" (q - Quit • r - Reset • Space - Start/Pause)"),
+            Span::from(" (q - Quit • r - Reset • m - New Map • Space - Start/Pause)"),
         ])
         .centered(),
         top,
@@ -241,7 +250,7 @@ fn render_observation_inner<const STATES: usize, const ACTIONS: usize>(
         Status::Idle(true) => "Idle",
         Status::Stuck => "Stuck",
         Status::Truncated => "Truncated",
-        Status::Goal => "Goal Reached",
+        Status::Goal => "Goal",
     };
 
     let text = Paragraph::new(vec![
