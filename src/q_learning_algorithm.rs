@@ -156,8 +156,8 @@ impl Environment for FrozenLake {
 }
 
 #[derive(Debug)]
-struct QTable<const STATES: usize, const ACTIONS: usize> {
-    q_values: [[f64; ACTIONS]; STATES],
+pub struct QTable<const STATES: usize, const ACTIONS: usize> {
+    pub q_values: [[f64; ACTIONS]; STATES],
 }
 
 //usize generic corresponds to the type of index
@@ -241,7 +241,7 @@ struct TrainingConfig {
 }
 
 pub fn new() {
-    let training_config: TrainingConfig = TrainingConfig { episodes: 10000 };
+    let training_config: TrainingConfig = TrainingConfig { episodes: 100000 };
 
     let mut environment: FrozenLake = FrozenLake {
         map: loop {
