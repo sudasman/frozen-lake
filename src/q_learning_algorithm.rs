@@ -1,18 +1,10 @@
-//epsilon greedy algorithm determines action
-//epsilon determines the exploration, (1 - epsilon) is the exploitation
-//gradually reduce epsilon as the episodes increases (global)
-//previous q value is updated using the action chosen for the next state
-//episode will end when: the agent reaches the end or lands on a hole or potentially time limit
-//use ratatui to visualize
-
-//todo: 1. serialzie and deserailze pre trained agents on their respective environments
-//      2. rewrite logic using gpu kernels
+//todo: 2. rewrite logic using gpu kernels
 
 use crate::visual;
 use std::collections::HashMap;
 use std::ops::{Index, IndexMut};
 
-pub const GRID: usize = 4;
+pub const GRID: usize = 8;
 
 trait Environment {
     const ACTIONS: u8;
@@ -419,8 +411,7 @@ where
 
 fn generate_map(hole_probability: &usize) -> [[u8; GRID]; GRID] {
     use rand::prelude::*;
-
-    const GRID: usize = 4;
+    
     let mut rng = rand::rng();
     let mut map = [[0; GRID]; GRID];
     for row in 0..GRID {
