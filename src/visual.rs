@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 const DIRECTIONS: [(i8, i8); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 const STATES: usize = GRID * GRID;
 const ACTIONS: usize = 4;
-#[derive(PartialEq)]
+
+#[derive(Debug, PartialEq)]
 enum Status {
     Idle(bool),
     Stuck,
@@ -77,21 +78,14 @@ fn greedy<const STATES: usize, const ACTIONS: usize>(
     q_table: &QTable<STATES, ACTIONS>,
     state: &usize,
 ) -> Option<u8> {
-    let mut max: f64 = f64::NEG_INFINITY;
-    let mut action: u8 = 0;
-    for (i, val) in q_table.q_values[*state].into_iter().enumerate() {
-        //max = row.iter().max_by(|a, b| a.total_cmp(b));
-        if val > max {
-            max = val;
-            action = i as u8;
+    let mut best = None;
+
+    for (i, val) in q_table[*state].iter().enumerate() {
+        if best.is_none_or(|action| val > &q_table.q_values[*state][action as usize]) {
+            best = Some(i as u8);
         }
     }
-
-    if action == 0 {
-        return None;
-    }
-
-    Some(action)
+    best
 }
 
 pub fn run() -> std::io::Result<()> {
@@ -104,24 +98,52 @@ pub fn run() -> std::io::Result<()> {
     let mut simulation: Simulation = Simulation::new();
 
     let tick = Duration::from_millis(300);
-    let mut last_tick = Instant::new();
+    let mut last_tick = Instant::now();
 
     loop {
-        terminal.draw(|frame| render(frame, &selected_row, &selected_col, &frozen_lake_data, &simulation))?;
+        terminal.draw(|frame| {
+            render(
+                frame,
+                &selected_row,
+                &selected_col,
+                &frozen_lake_data,
+                &simulation,
+            )
+        })?;
 
-        if let Event::Key(key) = event::read()? {
-            match key.code {
-                KeyCode::Char('q') => break,
-                //saturating sub prevents integer underflow
-                KeyCode::Up => selected_row = selected_row.saturating_sub(1),
-                KeyCode::Down => selected_row = (selected_row + 1).min(GRID - 1),
-                KeyCode::Left => selected_col = selected_col.saturating_sub(1),
-                KeyCode::Right => selected_col = (selected_col + 1).min(GRID - 1),
-                KeyCode::Char(" ") => simulation.status = Status::Idle(false), //play simulation
-                KeyCode::Char("R") => simulation.status = Status::Idle(true, //reset simulation
-                KeyCode::Char("N") => simulation.status = Status::Stuck, //Pause Simulation
-                _ => (),
-            };
+        if event::poll(tick.saturating_sub(last_tick.elapsed()))? {
+            if let Event::Key(key) = event::read()? {
+                if key.kind == KeyEventKind::Press {
+                    match key.code {
+                        KeyCode::Char('q') => break,
+                        //saturating sub prevents integer underflow
+                        KeyCode::Up => selected_row = selected_row.saturating_sub(1),
+                        KeyCode::Down => selected_row = (selected_row + 1).min(GRID - 1),
+                        KeyCode::Left => selected_col = selected_col.saturating_sub(1),
+                        KeyCode::Right => selected_col = (selected_col + 1).min(GRID - 1),
+                        KeyCode::Char(' ') => {
+                            if simulation.status == Status::Idle(false) {
+                                simulation.status = Status::Idle(true);
+                            } else if simulation.status == Status::Idle(true) {
+                                simulation.status = Status::Idle(false);
+                            }
+                        }
+                        //play simulation
+                        KeyCode::Char('r') => simulation = Simulation::new(), //reset simulation
+                        _ => (),
+                    };
+                }
+            }
+        }
+        if last_tick.elapsed() >= tick {
+            if simulation.status == Status::Idle(false) {
+                simulation
+                    .step::<STATES, ACTIONS>(&frozen_lake_data.map, &frozen_lake_data.q_table);
+                selected_row = simulation.agent.0;
+                selected_col = simulation.agent.1;
+                simulation.steps += 1;
+            }
+            last_tick = Instant::now();
         }
     }
 
@@ -134,7 +156,7 @@ fn render<const STATES: usize, const ACTIONS: usize>(
     selected_row: &usize,
     selected_col: &usize,
     frozen_lake_data: &Cache<STATES, ACTIONS>,
-    simulation: &Simulation
+    simulation: &Simulation,
 ) {
     let top = Rect::new(0, 0, frame.area().width, 1);
 
@@ -142,7 +164,7 @@ fn render<const STATES: usize, const ACTIONS: usize>(
     frame.render_widget(
         Line::from_iter([
             Span::from("Frozen Lake").style(Style::new().fg(Color::Blue).bold()),
-            Span::from(" (Press 'q' to quit)"),
+            Span::from(" (q - Quit • r - Reset • Space - Start/Pause)"),
         ])
         .centered(),
         top,
@@ -174,6 +196,7 @@ fn render<const STATES: usize, const ACTIONS: usize>(
         GRID as u8,
         &frozen_lake_data.map,
         (selected_row, selected_col),
+        simulation,
     );
 
     //observation
@@ -192,6 +215,7 @@ fn render<const STATES: usize, const ACTIONS: usize>(
         &frozen_lake_data.map,
         &frozen_lake_data.q_table,
         (selected_row, selected_col),
+        simulation,
     );
 }
 
@@ -201,43 +225,42 @@ fn render_observation_inner<const STATES: usize, const ACTIONS: usize>(
     map: &[[u8; GRID]; GRID],
     q_table: &QTable<STATES, ACTIONS>,
     selected: (&usize, &usize),
+    simulation: &Simulation,
 ) {
     let state = selected.0 * GRID + selected.1;
 
-    let text = match map[*selected.0 as usize][*selected.1 as usize] {
-        //use format! if variables in print
-        0 => Paragraph::new(vec![
-            Line::from("State: Ice"),
-            Line::from(""),
-            Line::from("Q Values:"),
-            Line::from(format!("Left: {}", q_table.q_values[state][0])),
-            Line::from(format!("Right: {}", q_table.q_values[state][2])),
-            Line::from(format!("Up: {}", q_table.q_values[state][3])),
-            Line::from(format!("Down: {}", q_table.q_values[state][1])),
-        ])
-        .style(Style::new().fg(Color::Black)),
-        1 => Paragraph::new(vec![
-            Line::from("State: Hole"),
-            Line::from(""),
-            Line::from("Q Values:"),
-            Line::from(format!("Left: {}", q_table.q_values[state][0])),
-            Line::from(format!("Right: {}", q_table.q_values[state][2])),
-            Line::from(format!("Up: {}", q_table.q_values[state][3])),
-            Line::from(format!("Down: {}", q_table.q_values[state][1])),
-        ])
-        .style(Style::new().fg(Color::Black)),
-        2 => Paragraph::new(vec![
-            Line::from("State: Goal"),
-            Line::from(""),
-            Line::from("Q Values:"),
-            Line::from(format!("Left: {}", q_table.q_values[state][0])),
-            Line::from(format!("Right: {}", q_table.q_values[state][2])),
-            Line::from(format!("Up: {}", q_table.q_values[state][3])),
-            Line::from(format!("Down: {}", q_table.q_values[state][1])),
-        ])
-        .style(Style::new().fg(Color::Black)),
-        _ => Paragraph::new(Vec::new()),
+    let tile: &'static str = match map[*selected.0 as usize][*selected.1 as usize] {
+        0 => "Ice",
+        1 => "Hole",
+        2 => "Goal",
+        _ => "",
     };
+
+    let status: &'static str = match simulation.status {
+        Status::Idle(false) => "Active",
+        Status::Idle(true) => "Idle",
+        Status::Stuck => "Stuck",
+        Status::Truncated => "Truncated",
+        Status::Goal => "Goal Reached",
+    };
+
+    let text = Paragraph::new(vec![
+        Line::from(format!("State: ({},{})", selected.0, selected.1)),
+        Line::from(format!("Tile: {}", tile)),
+        Line::from(""),
+        Line::from("Q Values:"),
+        Line::from(format!("Left: {}", q_table.q_values[state][0])),
+        Line::from(format!("Right: {}", q_table.q_values[state][2])),
+        Line::from(format!("Up: {}", q_table.q_values[state][3])),
+        Line::from(format!("Down: {}", q_table.q_values[state][1])),
+        Line::from(""),
+        Line::from(""),
+        Line::from("-----Agent Status-----"),
+        Line::from(format!("Agent Status: {}", status)),
+        Line::from(format!("Steps: {}", simulation.steps)),
+    ])
+    .style(Style::new().fg(Color::Black));
+
     frame.render_widget(text, area);
 }
 
@@ -256,75 +279,124 @@ fn render_grid(
 
         for (j, cell) in cols.iter().enumerate() {
             if i == 0 && j == 0 {
-                if simulation.status == Status::Idle(false) && simulation.agent == (*selected.0, *selected.1)){
-                    //agent
-                }
                 let border_style = if (i, j) == (*selected.0, *selected.1) {
                     Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
                 } else {
                     Style::new().fg(Color::Black)
                 };
-                frame.render_widget(
-                    Block::bordered()
-                        .border_style(border_style)
-                        .style(Style::new().fg(Color::White))
-                        .title("Start"),
-                    *cell,
-                );
+                let block = Block::bordered()
+                    .border_style(border_style)
+                    .style(Style::new().fg(Color::White))
+                    .title("Start");
+
+                let block_inner = block.inner(*cell);
+                frame.render_widget(block, *cell);
+
+                if simulation.agent == (i, j) {
+                    let mid = Rect::new(
+                        block_inner.x,
+                        block_inner.y + block_inner.height / 2,
+                        block_inner.width,
+                        1,
+                    );
+                    frame.render_widget(
+                        Paragraph::new("◆ Agent")
+                            .alignment(Alignment::Center)
+                            .style(Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                        mid,
+                    );
+                }
+
                 continue;
             }
 
             if map[i][j] == 0 {
-                if simulation.status == Status::Idle(false) && simulation.agent == (*selected.0, *selected.1)){
-                    //agent
-                }
                 let border_style = if (i, j) == (*selected.0, *selected.1) {
                     Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
                 } else {
                     Style::new().fg(Color::Black)
                 };
 
-                frame.render_widget(
-                    Block::bordered()
-                        .border_style(border_style)
-                        .style(Style::new().fg(Color::White))
-                        .title("Ice"),
-                    *cell,
-                );
-            } else if map[i][j] == 1 {
-                if simulation.status == Status::Idle(false) && simulation.agent == (*selected.0, *selected.1)){
-                    //agent
+                let block = Block::bordered()
+                    .border_style(border_style)
+                    .style(Style::new().fg(Color::White))
+                    .title("Ice");
+
+                let block_inner = block.inner(*cell);
+                frame.render_widget(block, *cell);
+
+                if simulation.agent == (i, j) {
+                    let mid = Rect::new(
+                        block_inner.x,
+                        block_inner.y + block_inner.height / 2,
+                        block_inner.width,
+                        1,
+                    );
+                    frame.render_widget(
+                        Paragraph::new("◆ Agent")
+                            .alignment(Alignment::Center)
+                            .style(Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                        mid,
+                    );
                 }
+            } else if map[i][j] == 1 {
                 let border_style = if (i, j) == (*selected.0, *selected.1) {
                     Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
                 } else {
                     Style::new().fg(Color::Blue)
                 };
 
-                frame.render_widget(
-                    Block::bordered()
-                        .border_style(border_style)
-                        .style(Style::new().fg(Color::White))
-                        .title("Hole"),
-                    *cell,
-                );
-            } else {
-                if simulation.status == Status::Idle(false) && simulation.agent == (*selected.0, *selected.1)){
-                    //agent
+                let block = Block::bordered()
+                    .border_style(border_style)
+                    .style(Style::new().fg(Color::White))
+                    .title("Hole");
+
+                let block_inner = block.inner(*cell);
+                frame.render_widget(block, *cell);
+
+                if simulation.agent == (i, j) {
+                    let mid = Rect::new(
+                        block_inner.x,
+                        block_inner.y + block_inner.height / 2,
+                        block_inner.width,
+                        1,
+                    );
+                    frame.render_widget(
+                        Paragraph::new("◆ Agent")
+                            .alignment(Alignment::Center)
+                            .style(Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                        mid,
+                    );
                 }
+            } else {
                 let border_style = if (i, j) == (*selected.0, *selected.1) {
                     Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)
                 } else {
                     Style::new().fg(Color::Green)
                 };
 
-                frame.render_widget(
-                    Block::bordered()
-                        .border_style(border_style)
-                        .style(Style::new().fg(Color::White))
-                        .title("Goal"),
-                    *cell,
-                );
+                let block = Block::bordered()
+                    .border_style(border_style)
+                    .style(Style::new().fg(Color::White))
+                    .title("Goal");
+
+                let block_inner = block.inner(*cell);
+                frame.render_widget(block, *cell);
+
+                if simulation.agent == (i, j) {
+                    let mid = Rect::new(
+                        block_inner.x,
+                        block_inner.y + block_inner.height / 2,
+                        block_inner.width,
+                        1,
+                    );
+                    frame.render_widget(
+                        Paragraph::new("◆ Agent")
+                            .alignment(Alignment::Center)
+                            .style(Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                        mid,
+                    );
+                }
             }
         }
     }
