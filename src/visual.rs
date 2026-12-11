@@ -1,4 +1,4 @@
-use crate::q_learning_algorithm::{Cache, GRID, QTable, fetch_cache, new};
+use crate::q_learning_algorithm::{Cache, GRID, QTable, fetch_cache, new, EPISODES};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event, KeyCode, KeyEventKind},
@@ -267,6 +267,7 @@ fn render_observation_inner<const STATES: usize, const ACTIONS: usize>(
         Line::from("-----Agent Status-----"),
         Line::from(format!("Agent Status: {}", status)),
         Line::from(format!("Steps: {}", simulation.steps)),
+        Line::from(format!("Episodes: {}", EPISODES)),
     ])
     .style(Style::new().fg(Color::Black));
 

@@ -1,10 +1,11 @@
-//todo: 2. rewrite logic using gpu kernels
-
 use crate::visual;
 use std::collections::HashMap;
 use std::ops::{Index, IndexMut};
 
-pub const GRID: usize = 8;
+pub const GRID: usize = 5;
+pub const EPISODES: usize = 100000;
+//the greater the hole spawn rate is, the less likely hole will appear
+pub const HOLE_SPAWN_RATE: usize = 2;
 
 trait Environment {
     const ACTIONS: u8;
@@ -40,6 +41,7 @@ struct FrozenLake {
     map: [[u8; GRID]; GRID],
     current_state: u8,
     action_space: ActionSpace,
+    //not yet implemented
     is_slippery: bool,
     //truncation
     max_steps: u32,
@@ -228,16 +230,16 @@ impl<const STATES: usize, const ACTIONS: usize> Agent<STATES, ACTIONS> {
     }
 }
 
-struct TrainingConfig {
-    episodes: usize,
-    hole_spawn_rate: usize,
+pub struct TrainingConfig {
+    pub episodes: usize,
+    pub hole_spawn_rate: usize,
 }
 
 pub fn new() {
     //the greater the hole spawn rate is, the less likely hole will appear
     let training_config: TrainingConfig = TrainingConfig {
-        episodes: 100000,
-        hole_spawn_rate: 4,
+        episodes: EPISODES,
+        hole_spawn_rate: HOLE_SPAWN_RATE,
     };
 
     let mut environment: FrozenLake = FrozenLake {
@@ -411,7 +413,7 @@ where
 
 fn generate_map(hole_probability: &usize) -> [[u8; GRID]; GRID] {
     use rand::prelude::*;
-    
+
     let mut rng = rand::rng();
     let mut map = [[0; GRID]; GRID];
     for row in 0..GRID {
